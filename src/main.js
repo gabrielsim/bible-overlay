@@ -1,9 +1,16 @@
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, shell } = require('electron');
 const path = require('path');
+const https = require('https');
 
 const isMac = process.platform === 'darwin';
+// Windows builds install updates themselves; macOS builds are unsigned, which
+// the Mac updater refuses, so they only get a "new version" banner.
+const useAutoUpdater = process.platform === 'win32' && app.isPackaged;
+const RELEASES_PAGE = 'https://github.com/gabrielsim/bible-overlay/releases';
+const LATEST_RELEASE_API = 'https://api.github.com/repos/gabrielsim/bible-overlay/releases/latest';
 let controllerWin = null;
 let displayWin = null;
+let releaseUrl = RELEASES_PAGE;
 
 function createWindows() {
   const displays = screen.getAllDisplays();
@@ -118,10 +125,94 @@ ipcMain.handle('get-displays', () => {
   }));
 });
 
+// Open the latest release page in the user's default browser
+ipcMain.on('open-releases-page', () => {
+  shell.openExternal(releaseUrl);
+});
+
+// Restart now and install an update that has already downloaded (Windows)
+ipcMain.on('install-update', () => {
+  if (!useAutoUpdater) return;
+  // isSilent: no installer UI; isForceRunAfter: relaunch the app afterwards
+  require('electron-updater').autoUpdater.quitAndInstall(true, true);
+});
+
+// ── Update check ──────────────────────────────────────────────────────────────
+// Send to the controller once its page has loaded, so the message can't arrive
+// before controller.html has registered its listener.
+function notifyController(channel, payload) {
+  if (!controllerWin) return;
+  const wc = controllerWin.webContents;
+  if (wc.isLoading()) {
+    wc.once('did-finish-load', () => wc.send(channel, payload));
+  } else {
+    wc.send(channel, payload);
+  }
+}
+
+// Windows: download in the background, install on quit (or on "Restart now").
+// Never restarts on its own, so an update can't interrupt a service.
+function startAutoUpdater() {
+  const { autoUpdater } = require('electron-updater');
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('update-downloaded', (info) => {
+    notifyController('update-downloaded', { version: info.version });
+  });
+  // Network failures are non-fatal — the check runs again next launch.
+  autoUpdater.on('error', (err) => console.error('Auto-update failed:', err?.message || err));
+  autoUpdater.checkForUpdates().catch(() => {});
+}
+
+// Compare two semver strings (e.g. "1.4.0"). Returns true if `latest` > `current`.
+function isNewerVersion(latest, current) {
+  const a = latest.split('.').map(n => parseInt(n, 10) || 0);
+  const b = current.split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const diff = (a[i] || 0) - (b[i] || 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return false;
+}
+
+// macOS (and unpackaged dev runs): ask GitHub for the latest release and show
+// a banner linking to it.
+function checkForUpdates() {
+  const req = https.get(
+    LATEST_RELEASE_API,
+    { headers: { 'User-Agent': 'bible-overlay', Accept: 'application/vnd.github+json' } },
+    (res) => {
+      if (res.statusCode !== 200) {
+        res.resume(); // discard data
+        return;
+      }
+      let body = '';
+      res.on('data', (chunk) => (body += chunk));
+      res.on('end', () => {
+        try {
+          const release = JSON.parse(body);
+          const latest = String(release.tag_name || '').replace(/^v/, '');
+          if (latest && isNewerVersion(latest, app.getVersion())) {
+            releaseUrl = release.html_url || RELEASES_PAGE;
+            notifyController('update-available', { version: latest });
+          }
+        } catch (_) {
+          // ignore malformed responses
+        }
+      });
+    }
+  );
+  // Network failures are non-fatal — silently skip the check.
+  req.on('error', () => {});
+  req.setTimeout(8000, () => req.destroy());
+}
+
 // ── App lifecycle ─────────────────────────────────────────────────────────────
 app.whenReady().then(() => {
   if (isMac) app.dock.show();
   createWindows();
+  if (useAutoUpdater) startAutoUpdater();
+  else checkForUpdates();
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindows();

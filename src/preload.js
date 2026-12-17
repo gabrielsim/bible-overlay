@@ -16,4 +16,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   removeCommandListener: () => {
     ipcRenderer.removeAllListeners('overlay-command');
   },
+
+  // Controller is notified when a newer release is available
+  onUpdateAvailable: (callback) => {
+    ipcRenderer.on('update-available', (_event, info) => callback(info));
+  },
+
+  // Windows: an update has downloaded and will install on quit
+  onUpdateDownloaded: (callback) => {
+    ipcRenderer.on('update-downloaded', (_event, info) => callback(info));
+  },
+
+  // Open the GitHub releases page in the default browser
+  openReleasesPage: () => ipcRenderer.send('open-releases-page'),
+
+  // Windows: quit, install the downloaded update and relaunch
+  installUpdate: () => ipcRenderer.send('install-update'),
 });

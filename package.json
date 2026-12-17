@@ -1,6 +1,6 @@
 {
   "name": "bible-overlay",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Bible verse overlay for church PowerPoint presentations",
   "main": "src/main.js",
   "scripts": {
@@ -13,6 +13,14 @@
     "productName": "Bible Overlay",
     "directories": {
       "output": "dist"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "gabrielsim",
+      "repo": "bible-overlay"
+    },
+    "nsis": {
+      "artifactName": "bible-overlay-setup-${version}.${ext}"
     },
     "win": {
       "target": [
@@ -43,5 +51,8 @@
   "devDependencies": {
     "electron": "^28.0.0",
     "electron-builder": "^24.0.0"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
