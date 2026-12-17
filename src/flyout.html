@@ -40,16 +40,14 @@
                 padding-left: 4px;
                 border: 1px solid transparent;
                 border-left: 0;
-                border-radius: 0 6px 6px 6px;
+                /* Square on the left, where it joins the row's strip */
+                border-radius: 0 6px 6px 0;
                 color: #e8cc7a;
                 background:
                     linear-gradient(rgba(201, 168, 76, 0.1), rgba(201, 168, 76, 0.1)),
                     #14141d;
                 /* Shadow falls into the window's transparent margin, never the controller */
                 box-shadow: 0 6px 12px rgba(0, 0, 0, 0.45);
-            }
-            #box.one-line {
-                border-radius: 0 6px 6px 0;
             }
             #box.active {
                 color: #90d890;
@@ -73,9 +71,6 @@
                 box.style.paddingBottom = c.padBottom + "px";
                 // Measure with the real font, or the size will be off on first use
                 await document.fonts.ready;
-                const lineHeight = parseFloat(getComputedStyle(box).lineHeight);
-                const textHeight = box.clientHeight - c.padTop - c.padBottom;
-                box.classList.toggle("one-line", textHeight < lineHeight * 1.5);
                 const r = box.getBoundingClientRect();
                 window.electronAPI.flyoutMeasured({
                     id: c.id,

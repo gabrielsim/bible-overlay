@@ -139,6 +139,8 @@ function createFlyout() {
     focusable: false,
     skipTaskbar: true,
     hasShadow: false,
+    // macOS rounds borderless windows' corners; square ones meet the row seamlessly
+    roundedCorners: false,
     alwaysOnTop: true,
     ...(isMac && { type: 'panel' }),
     webPreferences: {
