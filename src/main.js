@@ -125,14 +125,18 @@ ipcMain.handle('get-displays', () => {
   }));
 });
 
+// Update actions are only accepted from the controller window, not the display.
+const fromController = (event) => controllerWin && event.sender === controllerWin.webContents;
+
 // Open the latest release page in the user's default browser
-ipcMain.on('open-releases-page', () => {
+ipcMain.on('open-releases-page', (event) => {
+  if (!fromController(event)) return;
   shell.openExternal(releaseUrl);
 });
 
 // Restart now and install an update that has already downloaded (Windows)
-ipcMain.on('install-update', () => {
-  if (!useAutoUpdater) return;
+ipcMain.on('install-update', (event) => {
+  if (!useAutoUpdater || !fromController(event)) return;
   // isSilent: no installer UI; isForceRunAfter: relaunch the app afterwards
   require('electron-updater').autoUpdater.quitAndInstall(true, true);
 });
@@ -150,12 +154,13 @@ function notifyController(channel, payload) {
   }
 }
 
-// Windows: download in the background, install on quit (or on "Restart now").
-// Never restarts on its own, so an update can't interrupt a service.
+// Windows: download in the background; install only when the operator clicks
+// "Restart now". Not on quit: a silent install running while someone closes and
+// quickly reopens the app between service segments could break the relaunch.
 function startAutoUpdater() {
   const { autoUpdater } = require('electron-updater');
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on('update-downloaded', (info) => {
     notifyController('update-downloaded', { version: info.version });
   });
@@ -175,8 +180,13 @@ function isNewerVersion(latest, current) {
   return false;
 }
 
+// The installer this platform's users download from a release page.
+const INSTALLER_EXT = { darwin: '.dmg', win32: '.exe' }[process.platform];
+
 // macOS (and unpackaged dev runs): ask GitHub for the latest release and show
-// a banner linking to it.
+// a banner linking to it. CI attaches installers minutes after the release is
+// published (or never, if a build fails), so only announce a release once this
+// platform's installer is on it.
 function checkForUpdates() {
   const req = https.get(
     LATEST_RELEASE_API,
@@ -192,8 +202,14 @@ function checkForUpdates() {
         try {
           const release = JSON.parse(body);
           const latest = String(release.tag_name || '').replace(/^v/, '');
-          if (latest && isNewerVersion(latest, app.getVersion())) {
-            releaseUrl = release.html_url || RELEASES_PAGE;
+          const assets = Array.isArray(release.assets) ? release.assets : [];
+          const hasInstaller = INSTALLER_EXT
+            ? assets.some((a) => String(a.name || '').toLowerCase().endsWith(INSTALLER_EXT))
+            : assets.length > 0;
+          if (latest && hasInstaller && isNewerVersion(latest, app.getVersion())) {
+            // Only ever open pages on this repo, whatever the API returned.
+            const url = String(release.html_url || '');
+            releaseUrl = url.startsWith(RELEASES_PAGE + '/') ? url : RELEASES_PAGE;
             notifyController('update-available', { version: latest });
           }
         } catch (_) {

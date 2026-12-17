@@ -537,7 +537,7 @@
 
             // ── Update notification ─────────────────────────────────────────────────────
             // macOS: "update-available" → Download opens the release page.
-            // Windows: "update-downloaded" → installs on quit, or now via Restart.
+            // Windows: "update-downloaded" → installs only when Restart now is clicked.
             let updateReady = false;
             function showUpdateBanner(text, buttonLabel) {
                 document.getElementById("update-text").textContent = text;
@@ -550,7 +550,7 @@
             window.electronAPI.onUpdateDownloaded((info) => {
                 updateReady = true;
                 showUpdateBanner(
-                    `Version ${info.version} will install when you close the app.`,
+                    `Version ${info.version} is ready to install.`,
                     "Restart now",
                 );
             });
