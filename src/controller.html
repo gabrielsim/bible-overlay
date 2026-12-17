@@ -312,6 +312,42 @@
                 text-overflow: ellipsis;
             }
 
+            /* ── Verse flyout: a cut-off verse carries on past the window edge ── */
+            .ri.revealed {
+                border-top-right-radius: 0;
+                border-bottom-right-radius: 0;
+            }
+            .ri.revealed .ri-preview {
+                text-overflow: clip;
+            }
+            /* Fills the rest of this window beside the row, in the row's colours */
+            #verse-bridge {
+                position: fixed;
+                z-index: 50;
+                display: none;
+                box-sizing: border-box;
+                overflow: hidden;
+                white-space: nowrap;
+                pointer-events: none;
+                color: var(--gold-light);
+                border-top: 1px solid transparent;
+                border-bottom: 1px solid transparent;
+                background:
+                    linear-gradient(rgba(201, 168, 76, 0.1), rgba(201, 168, 76, 0.1)),
+                    #14141d;
+            }
+            #verse-bridge.active {
+                color: #90d890;
+                border-color: rgba(80, 160, 80, 0.35);
+                background:
+                    linear-gradient(rgba(80, 160, 80, 0.15), rgba(80, 160, 80, 0.15)),
+                    #14141d;
+            }
+            #verse-bridge.end {
+                border-right: 1px solid transparent;
+                border-radius: 0 5px 5px 0;
+            }
+
             /* ── Display screen picker ── */
             .screen-row {
                 display: flex;
@@ -503,6 +539,8 @@
         </div>
 
         <!-- Bible data -->
+        <div id="verse-bridge"></div>
+
         <script src="bible-data.js"></script>
         <script src="bible-parser.js"></script>
         <script>
@@ -768,6 +806,130 @@
                     body.classList.toggle("collapsed", open);
                     toggle.classList.toggle("open", !open);
                 });
+
+            // ── Verse flyout ───────────────────────────────────────────────────────────
+            // Hold the pointer on a cut-off verse and its text carries on past the
+            // window's right edge: the row keeps the words that fit, a bridge strip
+            // fills the rest of this window, and a small window outside shows the rest.
+            const FLYOUT_DELAY = 300; // ms the pointer must rest on a verse first
+            const loadedEl = document.getElementById("loaded");
+            const bridge = document.getElementById("verse-bridge");
+            const measureCtx = document.createElement("canvas").getContext("2d");
+            let hoverRow = null;
+            let hoverTimer = null;
+            let revealed = null;
+            let revealSeq = 0;
+
+            function textWidth(text, font) {
+                measureCtx.font = font;
+                return measureCtx.measureText(text).width;
+            }
+            // How many leading words fit in maxWidth px
+            function fitWords(words, maxWidth, font) {
+                let n = 0;
+                while (
+                    n < words.length &&
+                    textWidth(words.slice(0, n + 1).join(" "), font) <= maxWidth
+                )
+                    n++;
+                return n;
+            }
+
+            async function revealVerse(row) {
+                const preview = row.querySelector(".ri-preview");
+                if (!preview || preview.scrollWidth <= preview.clientWidth + 1) return; // not cut off
+                const seq = ++revealSeq;
+                const font = getComputedStyle(preview).font;
+                const full = preview.textContent;
+                const words = full.split(" ");
+                // Split the verse: what stays in the row, what fits beside it in this
+                // window, and the rest for the flyout outside.
+                const nHead = fitWords(words, preview.clientWidth - 1, font);
+                if (nHead === 0) return;
+                const head = words.slice(0, nHead).join(" ");
+                const rest = words.slice(nHead);
+                const rowRect = row.getBoundingClientRect();
+                const pvRect = preview.getBoundingClientRect();
+                const space = textWidth(" ", font);
+                const bridgeLeft = pvRect.left + textWidth(head, font);
+                const winRight = document.documentElement.clientWidth;
+                const nMid = fitWords(rest, winRight - bridgeLeft - space - 2, font);
+                const mid = rest.slice(0, nMid).join(" ");
+                const tail = rest.slice(nMid).join(" ");
+                const active = row.classList.contains("active");
+                // Bridge and flyout have a 1px border, so line their text up with the row's
+                const padTop = pvRect.top - rowRect.top - 1;
+                const padBottom = rowRect.bottom - pvRect.bottom - 1;
+
+                if (tail) {
+                    const shown = await window.electronAPI.showFlyout({
+                        text: tail,
+                        active,
+                        top: rowRect.top,
+                        height: rowRect.height,
+                        padTop,
+                        padBottom,
+                    });
+                    // No room beside the window, or the pointer has moved on
+                    if (!shown || seq !== revealSeq) return;
+                }
+
+                revealed = { row, preview, full, index: [...loadedEl.children].indexOf(row) };
+                preview.textContent = head;
+                row.classList.add("revealed");
+                bridge.textContent = mid;
+                bridge.className = (active ? "active" : "") + (tail ? "" : " end");
+                Object.assign(bridge.style, {
+                    display: "block",
+                    font,
+                    left: bridgeLeft + "px",
+                    top: rowRect.top + "px",
+                    width: winRight - bridgeLeft + "px",
+                    height: rowRect.height + "px",
+                    paddingLeft: space + "px",
+                    paddingTop: padTop + "px",
+                });
+            }
+
+            function hideRevealed() {
+                clearTimeout(hoverTimer);
+                revealSeq++;
+                if (revealed) {
+                    revealed.preview.textContent = revealed.full;
+                    revealed.row.classList.remove("revealed");
+                    revealed = null;
+                }
+                bridge.style.display = "none";
+                window.electronAPI.hideFlyout();
+            }
+
+            function setHoverRow(row) {
+                if (row === hoverRow) return;
+                if (hoverRow) hideRevealed();
+                hoverRow = row;
+                if (row) hoverTimer = setTimeout(() => revealVerse(row), FLYOUT_DELAY);
+            }
+
+            loadedEl.addEventListener("mouseover", (e) => setHoverRow(e.target.closest(".ri")));
+            loadedEl.addEventListener("mouseleave", () => setHoverRow(null));
+            loadedEl.addEventListener("scroll", () => setHoverRow(null));
+            window.addEventListener("resize", () => setHoverRow(null));
+            // The list is rebuilt on click and when a verse is loaded. After a click the
+            // same verse is still under the pointer: reveal it again at once (now in
+            // its new colours) instead of flickering. Otherwise drop the reveal.
+            new MutationObserver(() => {
+                const again = revealed && loadedEl.children[revealed.index];
+                const preview = again && again.querySelector(".ri-preview");
+                if (preview && preview.textContent === revealed.full) {
+                    clearTimeout(hoverTimer);
+                    revealed = null;
+                    hoverRow = again;
+                    revealVerse(again);
+                } else {
+                    hoverRow = null;
+                    hideRevealed();
+                }
+            }).observe(loadedEl, { childList: true });
         </script>
     </body>
 </html>
