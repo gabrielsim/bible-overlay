@@ -17,7 +17,11 @@ jobs:
                       artifacts: "dist/*.dmg"
                     - os: windows-latest
                       script: build:win
-                      artifacts: "dist/*.exe"
+                      # latest.yml + blockmap are what the Windows auto-updater reads
+                      artifacts: |
+                          dist/*.exe
+                          dist/*.exe.blockmap
+                          dist/latest.yml
 
         runs-on: ${{ matrix.os }}
 
