@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline';"
+        />
+        <title>Bible Overlay — Verse flyout</title>
+        <link
+            href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap"
+            rel="stylesheet"
+        />
+        <style>
+            *,
+            *::before,
+            *::after {
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0;
+            }
+            html,
+            body {
+                background: transparent;
+                overflow: hidden;
+                user-select: none;
+            }
+            /* Carries on the hovered row's text just outside the controller's right
+               edge, in the row's own colours, so the sentence reads straight across. */
+            #box {
+                /* Sized by its text and max-width, not by the window's current size */
+                position: absolute;
+                top: 0;
+                left: 0;
+                width: max-content;
+                font-family: "EB Garamond", Georgia, serif;
+                font-size: 15px;
+                line-height: 1.4;
+                padding-right: 12px;
+                padding-left: 4px;
+                border: 1px solid transparent;
+                border-left: 0;
+                border-radius: 0 6px 6px 6px;
+                color: #e8cc7a;
+                background:
+                    linear-gradient(rgba(201, 168, 76, 0.1), rgba(201, 168, 76, 0.1)),
+                    #14141d;
+                /* Shadow falls into the window's transparent margin, never the controller */
+                box-shadow: 0 6px 12px rgba(0, 0, 0, 0.45);
+            }
+            #box.one-line {
+                border-radius: 0 6px 6px 0;
+            }
+            #box.active {
+                color: #90d890;
+                border-color: rgba(80, 160, 80, 0.35);
+                background:
+                    linear-gradient(rgba(80, 160, 80, 0.15), rgba(80, 160, 80, 0.15)),
+                    #14141d;
+            }
+        </style>
+    </head>
+    <body>
+        <div id="box"></div>
+        <script>
+            const box = document.getElementById("box");
+            window.electronAPI.onFlyoutContent(async (c) => {
+                box.textContent = c.text;
+                box.className = c.active ? "active" : "";
+                box.style.maxWidth = c.maxWidth + "px";
+                box.style.minHeight = c.rowHeight + "px";
+                box.style.paddingTop = c.padTop + "px";
+                box.style.paddingBottom = c.padBottom + "px";
+                // Measure with the real font, or the size will be off on first use
+                await document.fonts.ready;
+                const lineHeight = parseFloat(getComputedStyle(box).lineHeight);
+                const textHeight = box.clientHeight - c.padTop - c.padBottom;
+                box.classList.toggle("one-line", textHeight < lineHeight * 1.5);
+                const r = box.getBoundingClientRect();
+                window.electronAPI.flyoutMeasured({
+                    id: c.id,
+                    width: Math.ceil(r.width),
+                    height: Math.ceil(r.height),
+                });
+            });
+        </script>
+    </body>
+</html>
