@@ -99,3 +99,34 @@ function parseRef(raw) {
 
   return { text: texts.join(' '), reference: ref, shortRef };
 }
+
+// Short summary of a set of loaded references, joining consecutive verses into ranges:
+// ["Genesis 1:10", …, "Genesis 1:20"] → "Genesis 1:10–20"
+// ["Genesis 1:1", "Genesis 1:3", "Genesis 1:4"] → "Genesis 1:1, 3–4"
+function summarizeRefs(references) {
+  const groups = []; // { label: "Genesis 1", spans: [[start, end], …] }
+  for (const reference of references) {
+    const m = reference.match(/^(.+ \d+):(\d+)(?:–(\d+))?$/);
+    if (!m) {
+      groups.push({ label: reference, spans: [] });
+      continue;
+    }
+    const start = parseInt(m[2]);
+    const end = m[3] ? parseInt(m[3]) : start;
+    const group = groups[groups.length - 1];
+    if (!group || group.label !== m[1]) {
+      groups.push({ label: m[1], spans: [[start, end]] });
+      continue;
+    }
+    const last = group.spans[group.spans.length - 1];
+    if (start === last[1] + 1) last[1] = end;
+    else group.spans.push([start, end]);
+  }
+  return groups
+    .map(({ label, spans }) =>
+      spans.length
+        ? `${label}:` + spans.map(([a, b]) => (b > a ? `${a}–${b}` : `${a}`)).join(', ')
+        : label,
+    )
+    .join('; ');
+}

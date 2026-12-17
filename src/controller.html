@@ -648,7 +648,7 @@
                 document.getElementById("ref-input").value = "";
                 setStatus(
                     "✓ " +
-                        results.map((r) => r.reference).join(", ") +
+                        summarizeRefs(results.map((r) => r.reference)) +
                         " — select the loaded verse to display",
                     "ok",
                 );
